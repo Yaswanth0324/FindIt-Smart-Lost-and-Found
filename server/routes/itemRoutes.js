@@ -48,6 +48,7 @@ router.get('/my-reports', protect, itemListQueryValidator, validateRequest, getM
 
 router.get(
   '/:id/public-images/:imageId',
+  optionalAuth,
   [
     param('id').isMongoId().withMessage('Invalid item identifier'),
     param('imageId').isMongoId().withMessage('Invalid image identifier'),

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useApi } from '../../hooks/useApi.js';
 import { deleteItem, fetchMyReports } from '../../services/itemService.js';
-import { resolveMediaUrl } from '../../services/api.js';
+import { AuthImage } from '../../components/common/AuthMedia.jsx';
 import DashboardHeading from '../../components/layout/DashboardHeading.jsx';
 import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
@@ -146,18 +146,17 @@ export default function MyItemsPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           {items.map((item) => {
             const firstImage = item.publicImages?.[0];
-            const thumb = firstImage?.url ? resolveMediaUrl(firstImage.url) : '';
+            const thumb = firstImage?.url || '';
             const canDelete = item.status !== 'CLAIMED' && item.status !== 'RECOVERED';
 
             return (
               <article key={item._id} className="card card-hover flex gap-4 p-4 animate-fade-in">
                 <Link to={`/items/${item._id}`} className="shrink-0">
                   {thumb ? (
-                    <img
+                    <AuthImage
                       src={thumb}
                       alt={item.itemName}
                       className="h-24 w-24 rounded-xl object-cover ring-1 ring-slate-200"
-                      loading="lazy"
                     />
                   ) : (
                     <div className="flex h-24 w-24 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-400 ring-1 ring-slate-200">

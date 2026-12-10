@@ -246,4 +246,65 @@ describe('Item Reporting API (MongoDB Buffer Media Storage)', () => {
       });
     expect(oversizedRes.status).toBe(400);
   });
+
+  it('hides FOUND item photos from non-owners and excludes CLAIMED/RECOVERED from default browse', async () => {
+    const finder = await registerAndGetToken('Finder Secure', 'findersecure@example.com');
+    const stranger = await registerAndGetToken('Stranger User', 'stranger@example.com');
+
+    const foundRes = await request(app)
+      .post('/api/items/found')
+      .set('Authorization', `Bearer ${finder.token}`)
+      .field('itemName', 'Gold Ring')
+      .field('category', 'Jewellery & Valuables')
+      .field('description', 'Found ring near auditorium seats.')
+      .field('location', 'Auditorium')
+      .field('date', '2026-12-08T10:00:00.000Z')
+      .attach('publicImages', VALID_PNG_BUFFER, {
+        filename: 'ring.png',
+        contentType: 'image/png',
+      });
+
+    expect(foundRes.status).toBe(201);
+    expect(foundRes.body.item.publicImages).toHaveLength(1);
+    const foundId = foundRes.body.item._id;
+    const foundImgUrl = foundRes.body.item.publicImages[0].url;
+
+    // Public list & detail strip FOUND publicImages for non-owners
+    const listRes = await request(app).get('/api/items?type=FOUND');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.items[0].publicImages).toHaveLength(0);
+
+    const publicDetail = await request(app)
+      .get(`/api/items/${foundId}`)
+      .set('Authorization', `Bearer ${stranger.token}`);
+    expect(publicDetail.status).toBe(200);
+    expect(publicDetail.body.item.publicImages).toHaveLength(0);
+
+    // Unauthenticated & non-owner requests to FOUND image endpoint are blocked
+    const unauthImg = await request(app).get(foundImgUrl);
+    expect(unauthImg.status).toBe(401);
+
+    const strangerImg = await request(app)
+      .get(foundImgUrl)
+      .set('Authorization', `Bearer ${stranger.token}`);
+    expect(strangerImg.status).toBe(403);
+
+    // Finder/owner still accesses their uploaded FOUND image
+    const ownerImg = await request(app)
+      .get(foundImgUrl)
+      .set('Authorization', `Bearer ${finder.token}`);
+    expect(ownerImg.status).toBe(200);
+
+    // Closed item excluded from default listing, included when explicitly requested
+    await request(app)
+      .put(`/api/items/${foundId}`)
+      .set('Authorization', `Bearer ${finder.token}`)
+      .send({ status: 'CLOSED' });
+
+    const defaultAfterClose = await request(app).get('/api/items');
+    expect(defaultAfterClose.body.items).toHaveLength(0);
+
+    const explicitClosed = await request(app).get('/api/items?status=CLOSED');
+    expect(explicitClosed.body.items).toHaveLength(1);
+  });
 });

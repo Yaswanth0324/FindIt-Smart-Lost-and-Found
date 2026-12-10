@@ -72,10 +72,14 @@ export const serializePublicItem = (item) => {
     description: item.description,
     location: item.location,
     date: item.date,
-    publicImages: serializeMediaMetadata(
-      item.publicImages || [],
-      `/api/items/${item._id}/public-images`
-    ),
+    // Hide FOUND item images from public responses to prevent fraudulent claims
+    publicImages:
+      item.type === 'FOUND'
+        ? []
+        : serializeMediaMetadata(
+            item.publicImages || [],
+            `/api/items/${item._id}/public-images`
+          ),
     status: item.status,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
@@ -90,6 +94,10 @@ export const serializeOwnerItem = (item) => {
 
   return {
     ...base,
+    publicImages: serializeMediaMetadata(
+      item.publicImages || [],
+      `/api/items/${item._id}/public-images`
+    ),
     privateDetails: item.privateDetails || {
       identifyingCharacteristics: '',
       ownershipInfo: '',
@@ -157,7 +165,7 @@ const buildItemFilterQuery = (queryParams) => {
   if (status) {
     filter.status = status;
   } else {
-    filter.status = { $ne: 'CLOSED' };
+    filter.status = { $in: ['ACTIVE', 'CLAIM_PENDING'] };
   }
 
   if (category) {
@@ -305,6 +313,20 @@ export const getPublicItemImage = async (req, res, next) => {
     const item = await Item.findById(req.params.id).select('+publicImages.data');
     if (!item) {
       return next(new ApiError(404, 'Item report not found'));
+    }
+
+    if (item.type === 'FOUND') {
+      if (!req.user) {
+        return next(
+          new ApiError(401, 'Authentication required to access found item images')
+        );
+      }
+      if (item.userId.toString() !== req.user._id.toString()) {
+        return next(
+          new ApiError(403, 'Found item images are hidden and restricted to the reporter')
+        );
+      }
+      res.set('Cache-Control', 'private, no-store');
     }
 
     const image = item.publicImages.id(req.params.imageId);

@@ -3,6 +3,7 @@ import { FileText, ImagePlus, X } from 'lucide-react';
 import { FILE_LIMITS } from '../../constants/index.js';
 import { formatFileSize } from '../../utils/format.js';
 import { validateFiles } from '../../utils/validate.js';
+import { AuthImage } from './AuthMedia.jsx';
 
 /**
  * Reusable file picker with previews and client-side validation that
@@ -163,7 +164,11 @@ export default function FileUpload({
               <li key={item.key} className="group relative">
                 <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200">
                   {item.url && !isDoc ? (
-                    <img src={item.url} alt={item.filename || 'Upload preview'} className="h-full w-full object-cover" />
+                    item.isNew ? (
+                      <img src={item.url} alt={item.filename || 'Upload preview'} className="h-full w-full object-cover" />
+                    ) : (
+                      <AuthImage src={item.url} alt={item.filename || 'Saved photo'} className="h-full w-full object-cover" />
+                    )
                   ) : (
                     <div className="flex flex-col items-center gap-1 p-2 text-center">
                       <FileText className="h-8 w-8 text-slate-400" />

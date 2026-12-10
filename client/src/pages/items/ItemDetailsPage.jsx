@@ -21,7 +21,7 @@ import { useAuth } from '../../hooks/useAuth.js';
 import { deleteItem, fetchItemById } from '../../services/itemService.js';
 import { submitFoundResponse } from '../../services/claimService.js';
 import { fetchMatchesForItem } from '../../services/matchService.js';
-import { resolveMediaUrl } from '../../services/api.js';
+import { AuthImage } from '../../components/common/AuthMedia.jsx';
 import PageShell from '../../components/layout/PageShell.jsx';
 import Avatar from '../../components/common/Avatar.jsx';
 import Button from '../../components/common/Button.jsx';
@@ -56,14 +56,14 @@ function DetailRow({ icon: Icon, label, children }) {
 
 function ImageGallery({ images, itemName, badge }) {
   const [selected, setSelected] = useState(0);
-  const urls = (images || []).map((img) => resolveMediaUrl(img.url)).filter(Boolean);
+  const urls = (images || []).map((img) => img.url).filter(Boolean);
   const active = urls[selected] || urls[0];
 
   return (
     <div>
       <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-slate-100 ring-1 ring-slate-200">
         {active ? (
-          <img src={active} alt={itemName} className="h-full w-full object-cover" />
+          <AuthImage src={active} alt={itemName} className="h-full w-full object-cover" />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-slate-300">
             <FileSearch className="h-16 w-16" />
@@ -86,7 +86,7 @@ function ImageGallery({ images, itemName, badge }) {
               aria-label={`View photo ${idx + 1}`}
               aria-pressed={idx === selected}
             >
-              <img src={url} alt="" className="h-full w-full object-cover" loading="lazy" />
+              <AuthImage src={url} alt="" className="h-full w-full object-cover" />
             </button>
           ))}
         </div>
@@ -380,12 +380,11 @@ export default function ItemDetailsPage() {
                   </h3>
                   <div className="mt-2 grid grid-cols-3 gap-3 sm:grid-cols-4">
                     {item.privateImages.map((img) => (
-                      <img
+                      <AuthImage
                         key={img._id}
-                        src={resolveMediaUrl(img.url)}
+                        src={img.url}
                         alt={img.filename || 'Private photo'}
                         className="aspect-square w-full rounded-xl object-cover ring-1 ring-slate-200"
-                        loading="lazy"
                       />
                     ))}
                   </div>

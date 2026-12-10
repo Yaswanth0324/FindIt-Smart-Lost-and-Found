@@ -3,8 +3,10 @@ import { AuthProvider } from './context/AuthContext.jsx';
 import PublicLayout from './components/layout/PublicLayout.jsx';
 import ProtectedRoute from './routes/ProtectedRoute.jsx';
 import GuestRoute from './routes/GuestRoute.jsx';
-import PlaceholderPage from './pages/PlaceholderPage.jsx';
 import HomePage from './pages/home/HomePage.jsx';
+import AboutPage from './pages/home/AboutPage.jsx';
+import ContactPage from './pages/home/ContactPage.jsx';
+import NotFoundPage from './pages/NotFoundPage.jsx';
 import BrowseItemsPage from './pages/items/BrowseItemsPage.jsx';
 import ItemDetailsPage from './pages/items/ItemDetailsPage.jsx';
 import LoginPage from './pages/auth/LoginPage.jsx';
@@ -28,9 +30,6 @@ import NotificationsPage from './pages/notifications/NotificationsPage.jsx';
  * Public pages render inside PublicLayout (header + footer).
  * Authentication pages are guest-only. Everything under /dashboard,
  * /report and item editing requires a session.
- *
- * Page components land task-by-task in Phase 3; until then they render
- * PlaceholderPage so the shell can be verified end to end.
  */
 export default function App() {
   return (
@@ -42,8 +41,8 @@ export default function App() {
           <Route path="/lost" element={<BrowseItemsPage type="LOST" />} />
           <Route path="/found" element={<BrowseItemsPage type="FOUND" />} />
           <Route path="/items/:id" element={<ItemDetailsPage />} />
-          <Route path="/about" element={<PlaceholderPage title="About FindIt" description="About the platform." />} />
-          <Route path="/contact" element={<PlaceholderPage title="Contact & support" description="Get in touch with the FindIt team." />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/contact" element={<ContactPage />} />
 
           {/* Guest-only auth pages */}
           <Route element={<GuestRoute />}>
@@ -73,10 +72,7 @@ export default function App() {
         </Route>
 
         {/* Fallback */}
-        <Route
-          path="*"
-          element={<PlaceholderPage title="Page not found" description="The page you are looking for does not exist." />}
-        />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </AuthProvider>
   );
