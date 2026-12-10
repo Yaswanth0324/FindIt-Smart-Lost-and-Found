@@ -53,6 +53,17 @@ const claimSchema = new mongoose.Schema(
       required: [true, 'Finder user reference is required'],
       index: true,
     },
+    initiatedBy: {
+      type: String,
+      enum: ['CLAIMANT', 'FINDER'],
+      default: 'CLAIMANT',
+    },
+    finderNote: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [1000, 'Finder note cannot exceed 1000 characters'],
+    },
     submittedEvidence: {
       ownershipDescription: {
         type: String,

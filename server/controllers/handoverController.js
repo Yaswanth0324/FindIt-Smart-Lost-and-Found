@@ -2,7 +2,7 @@ import Claim from '../models/Claim.js';
 import Handover from '../models/Handover.js';
 import Item from '../models/Item.js';
 import ApiError from '../utils/ApiError.js';
-import { notifyHandoverConfirmed } from '../services/notificationService.js';
+import { createNotification, notifyHandoverConfirmed } from '../services/notificationService.js';
 
 export const initiateHandover = async (req, res, next) => {
   try {
@@ -211,6 +211,61 @@ export const confirmHandover = async (req, res, next) => {
         populated.status === 'COMPLETED'
           ? 'Handover completed by both parties; item marked as RECOVERED'
           : 'Your handover confirmation has been recorded; awaiting confirmation from the other party',
+      handover: populated,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const markOwnerWillCollect = async (req, res, next) => {
+  try {
+    const handover = await Handover.findById(req.params.id).populate('itemId', 'itemName');
+
+    if (!handover) {
+      return next(new ApiError(404, 'Handover record not found'));
+    }
+
+    if (handover.ownerId.toString() !== req.user._id.toString()) {
+      return next(
+        new ApiError(403, 'Only the item owner can confirm they will come and collect')
+      );
+    }
+
+    if (handover.status === 'COMPLETED') {
+      return next(new ApiError(400, 'This handover has already been completed'));
+    }
+
+    if (!handover.ownerWillCollect) {
+      handover.ownerWillCollect = true;
+      handover.ownerWillCollectAt = new Date();
+      await handover.save();
+
+      const itemName = handover.itemId?.itemName || 'Item';
+      const locText = handover.handoverLocation
+        ? ` at ${handover.handoverLocation}`
+        : '';
+
+      await createNotification({
+        userId: handover.finderId,
+        type: 'HANDOVER_CONFIRMED',
+        title: 'Owner Coming to Collect',
+        message: `The owner confirmed they will come and collect "${itemName}"${locText}.`,
+        relatedItemId: handover.itemId?._id || handover.itemId,
+        relatedClaimId: handover.claimId,
+        relatedHandoverId: handover._id,
+      });
+    }
+
+    const populated = await Handover.findById(handover._id)
+      .populate('itemId', 'itemName category location date status type')
+      .populate('lostItemId', 'itemName category location date status type')
+      .populate('finderId', 'name profileImage')
+      .populate('ownerId', 'name profileImage');
+
+    return res.status(200).json({
+      success: true,
+      message: 'Marked that you will come and collect the item',
       handover: populated,
     });
   } catch (error) {

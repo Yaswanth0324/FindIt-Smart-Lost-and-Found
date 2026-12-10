@@ -175,13 +175,28 @@ const buildItemFilterQuery = (queryParams) => {
   }
 
   if (q && q.trim()) {
-    const keywordRegex = new RegExp(escapeRegex(q.trim()), 'i');
-    filter.$or = [
-      { itemName: keywordRegex },
-      { description: keywordRegex },
-      { location: keywordRegex },
-      { category: keywordRegex },
-    ];
+    const tokens = q.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 1) {
+      const keywordRegex = new RegExp(escapeRegex(tokens[0]), 'i');
+      filter.$or = [
+        { itemName: keywordRegex },
+        { description: keywordRegex },
+        { location: keywordRegex },
+        { category: keywordRegex },
+      ];
+    } else if (tokens.length > 1) {
+      filter.$and = tokens.map((token) => {
+        const tokenRegex = new RegExp(escapeRegex(token), 'i');
+        return {
+          $or: [
+            { itemName: tokenRegex },
+            { description: tokenRegex },
+            { location: tokenRegex },
+            { category: tokenRegex },
+          ],
+        };
+      });
+    }
   }
 
   return filter;

@@ -3,6 +3,7 @@ import { param } from 'express-validator';
 import {
   cancelClaim,
   createClaim,
+  createFoundResponse,
   getClaimById,
   getClaimEvidenceDocument,
   getClaimEvidenceImage,
@@ -12,11 +13,12 @@ import {
   shareContactForClaim,
 } from '../controllers/claimController.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { uploadClaimEvidence } from '../middleware/uploadMiddleware.js';
+import { uploadClaimEvidence, uploadItemImages } from '../middleware/uploadMiddleware.js';
 import { validateRequest } from '../middleware/validationMiddleware.js';
 import {
   claimIdParamValidator,
   createClaimValidator,
+  foundResponseValidator,
   reviewClaimValidator,
   shareContactValidator,
 } from '../validators/claimValidator.js';
@@ -31,6 +33,14 @@ router.post(
   createClaimValidator,
   validateRequest,
   createClaim
+);
+
+router.post(
+  '/found-response',
+  uploadItemImages,
+  foundResponseValidator,
+  validateRequest,
+  createFoundResponse
 );
 
 router.get('/my', getMyClaims);

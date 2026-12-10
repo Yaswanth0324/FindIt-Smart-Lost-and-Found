@@ -1,10 +1,13 @@
 import Claim from '../models/Claim.js';
+import Handover from '../models/Handover.js';
 import ApiError from '../utils/ApiError.js';
 import {
+  attachHandoversToClaims,
   cancelClaimByClaimant,
   reviewClaimDecision,
   serializeClaim,
   submitClaim,
+  submitFoundResponseForLostItem,
   updateContactSharingConsent,
 } from '../services/verificationService.js';
 
@@ -54,10 +57,11 @@ export const createClaim = async (req, res, next) => {
 
     const claim = await submitClaim({
       claimantId: req.user._id,
-      lostItemId: req.body.lostItemId,
+      lostItemId: req.body.lostItemId || undefined,
       foundItemId: req.body.foundItemId,
       ownershipDescription: ownershipDescription.trim(),
       distinctiveInfo: distinctiveInfo.trim(),
+      lostLocation: req.body.lostLocation || '',
       additionalImages,
       supportingDocuments,
     });
@@ -72,9 +76,43 @@ export const createClaim = async (req, res, next) => {
   }
 };
 
+export const createFoundResponse = async (req, res, next) => {
+  try {
+    const publicImages = mapEvidenceFiles(req.files?.publicImages);
+
+    const { claim, handover } = await submitFoundResponseForLostItem({
+      finderId: req.user._id,
+      lostItemId: req.body.lostItemId,
+      foundLocation: req.body.foundLocation,
+      foundDate: req.body.foundDate || undefined,
+      finderNote: req.body.finderNote || '',
+      contactPhone: req.body.contactPhone || '',
+      preferredHandoverLocation: req.body.preferredHandoverLocation || '',
+      publicImages,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message:
+        'Marked as found! Handover details shared with the owner.',
+      claim: serializeClaim(claim, req.user._id, handover),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export const getMyClaims = async (req, res, next) => {
   try {
-    const filter = { claimantId: req.user._id };
+    // Claims/responses initiated by the current user:
+    // - Flow 1: CLAIMANT on a FOUND item
+    // - Flow 2: FINDER responding "I found this" on a LOST item
+    const filter = {
+      $or: [
+        { claimantId: req.user._id, initiatedBy: { $ne: 'FINDER' } },
+        { finderId: req.user._id, initiatedBy: 'FINDER' },
+      ],
+    };
     if (req.query.status) filter.verificationStatus = req.query.status;
 
     const claims = await Claim.find(filter)
@@ -84,9 +122,13 @@ export const getMyClaims = async (req, res, next) => {
       .populate('finderId', 'name profileImage.url')
       .sort({ createdAt: -1 });
 
+    const withHandovers = await attachHandoversToClaims(claims);
+
     return res.status(200).json({
       success: true,
-      claims: claims.map((c) => serializeClaim(c, req.user._id)),
+      claims: withHandovers.map(({ claim, handover }) =>
+        serializeClaim(claim, req.user._id, handover)
+      ),
     });
   } catch (error) {
     return next(error);
@@ -95,7 +137,15 @@ export const getMyClaims = async (req, res, next) => {
 
 export const getReceivedClaims = async (req, res, next) => {
   try {
-    const filter = { finderId: req.user._id };
+    // Claims/responses needing the current user's verification:
+    // - Flow 1: FINDER of a FOUND item reviewing claimant's ownership claim
+    // - Flow 2: OWNER (claimantId) of a LOST item verifying finder's "I found this" response
+    const filter = {
+      $or: [
+        { finderId: req.user._id, initiatedBy: { $ne: 'FINDER' } },
+        { claimantId: req.user._id, initiatedBy: 'FINDER' },
+      ],
+    };
     if (req.query.status) filter.verificationStatus = req.query.status;
 
     const claims = await Claim.find(filter)
@@ -105,9 +155,13 @@ export const getReceivedClaims = async (req, res, next) => {
       .populate('finderId', 'name profileImage.url')
       .sort({ createdAt: -1 });
 
+    const withHandovers = await attachHandoversToClaims(claims);
+
     return res.status(200).json({
       success: true,
-      claims: claims.map((c) => serializeClaim(c, req.user._id)),
+      claims: withHandovers.map(({ claim, handover }) =>
+        serializeClaim(claim, req.user._id, handover)
+      ),
     });
   } catch (error) {
     return next(error);
@@ -136,9 +190,11 @@ export const getClaimById = async (req, res, next) => {
       );
     }
 
+    const [withHandover] = await attachHandoversToClaims([claim]);
+
     return res.status(200).json({
       success: true,
-      claim: serializeClaim(claim, req.user._id),
+      claim: serializeClaim(withHandover.claim, req.user._id, withHandover.handover),
     });
   } catch (error) {
     return next(error);
@@ -155,7 +211,6 @@ const serveClaimEvidenceFile = (field) => async (req, res, next) => {
       return next(new ApiError(404, 'Claim not found'));
     }
 
-    // Strict authorization check: only the claimant or the finder may access private claim evidence
     const userIdStr = req.user._id.toString();
     const isAuthorized =
       claim.claimantId.toString() === userIdStr ||
@@ -185,7 +240,7 @@ export const getClaimEvidenceDocument = serveClaimEvidenceFile('supportingDocume
 
 export const reviewClaim = async (req, res, next) => {
   try {
-    const claim = await reviewClaimDecision({
+    const { claim, handover } = await reviewClaimDecision({
       claimId: req.params.id,
       reviewerId: req.user._id,
       verificationStatus: req.body.verificationStatus,
@@ -197,8 +252,11 @@ export const reviewClaim = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
-      message: `Claim updated to ${claim.verificationStatus}`,
-      claim: serializeClaim(claim, req.user._id),
+      message:
+        claim.verificationStatus === 'APPROVED'
+          ? 'Approved and handover details shared — ready for handover confirmation.'
+          : `Claim updated to ${claim.verificationStatus}`,
+      claim: serializeClaim(claim, req.user._id, handover),
     });
   } catch (error) {
     return next(error);
@@ -207,7 +265,7 @@ export const reviewClaim = async (req, res, next) => {
 
 export const shareContactForClaim = async (req, res, next) => {
   try {
-    const claim = await updateContactSharingConsent({
+    const { claim, handover } = await updateContactSharingConsent({
       claimId: req.params.id,
       finderId: req.user._id,
       finderConsented: Boolean(req.body.finderConsented),
@@ -218,9 +276,9 @@ export const shareContactForClaim = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message: claim.contactSharing.finderConsented
-        ? 'Contact details shared with claimant'
+        ? 'Contact details shared'
         : 'Contact sharing revoked',
-      claim: serializeClaim(claim, req.user._id),
+      claim: serializeClaim(claim, req.user._id, handover),
     });
   } catch (error) {
     return next(error);
@@ -229,7 +287,7 @@ export const shareContactForClaim = async (req, res, next) => {
 
 export const cancelClaim = async (req, res, next) => {
   try {
-    const claim = await cancelClaimByClaimant({
+    const { claim, handover } = await cancelClaimByClaimant({
       claimId: req.params.id,
       claimantId: req.user._id,
     });
@@ -237,7 +295,7 @@ export const cancelClaim = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message: 'Claim cancelled successfully',
-      claim: serializeClaim(claim, req.user._id),
+      claim: serializeClaim(claim, req.user._id, handover),
     });
   } catch (error) {
     return next(error);

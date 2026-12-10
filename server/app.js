@@ -17,8 +17,12 @@ const app = express();
 // Trust proxy when deployed behind a reverse proxy (e.g., Render, Railway, Nginx)
 app.set('trust proxy', 1);
 
-// Security headers
-app.use(helmet());
+// Security headers (allow cross-origin media rendering between Vite dev server and API)
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
 
 // CORS configuration
 const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
@@ -38,12 +42,12 @@ app.use(
   })
 );
 
-// Rate limiting
-const isTestEnv = process.env.NODE_ENV === 'test';
+// Rate limiting (strict in production, generous in local development/testing)
+const isProduction = process.env.NODE_ENV === 'production';
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: isTestEnv ? 10000 : 200,
+  max: isProduction ? 300 : 5000,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -54,7 +58,7 @@ const apiLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: isTestEnv ? 10000 : 30,
+  max: isProduction ? 30 : 500,
   standardHeaders: true,
   legacyHeaders: false,
   message: {

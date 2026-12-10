@@ -41,6 +41,14 @@ const handoverSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    ownerWillCollect: {
+      type: Boolean,
+      default: false,
+    },
+    ownerWillCollectAt: {
+      type: Date,
+      default: null,
+    },
     ownerConfirmed: {
       type: Boolean,
       default: false,

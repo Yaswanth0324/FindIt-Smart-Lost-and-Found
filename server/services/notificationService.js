@@ -48,6 +48,17 @@ export const notifyClaimReceived = async ({ finderId, itemId, claimId, itemName 
   });
 };
 
+export const notifyFoundResponseReceived = async ({ ownerId, itemId, claimId, itemName }) => {
+  return createNotification({
+    userId: ownerId,
+    type: 'CLAIM_RECEIVED',
+    title: 'Someone Found Your Lost Item',
+    message: `A community member marked "${itemName}" as found and shared handover details with you. Check Claims received to coordinate collection.`,
+    relatedItemId: itemId,
+    relatedClaimId: claimId,
+  });
+};
+
 export const notifyClaimDecision = async ({
   claimantId,
   itemId,

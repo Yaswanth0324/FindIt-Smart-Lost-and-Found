@@ -1,4 +1,5 @@
 import Claim from '../models/Claim.js';
+import Handover from '../models/Handover.js';
 import Item from '../models/Item.js';
 import User from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
@@ -7,6 +8,7 @@ import {
   notifyClaimDecision,
   notifyClaimReceived,
   notifyContactShared,
+  notifyFoundResponseReceived,
 } from './notificationService.js';
 
 const serializeEvidenceFiles = (files = [], baseUrl) =>
@@ -19,12 +21,57 @@ const serializeEvidenceFiles = (files = [], baseUrl) =>
   }));
 
 /**
+ * Attaches Handover records in batch to serialized claims (and auto-creates
+ * missing Handover records for legacy approved / finder-initiated claims)
+ * so the UI always renders handover confirmation controls directly.
+ */
+export const attachHandoversToClaims = async (claims = []) => {
+  if (!claims.length) return [];
+
+  for (const c of claims) {
+    // Auto-upgrade any legacy Flow 2 PENDING claim created prior to auto-approval
+    if (c.initiatedBy === 'FINDER' && c.verificationStatus === 'PENDING') {
+      c.verificationStatus = 'APPROVED';
+      c.decision = 'APPROVED';
+      c.reviewedAt = c.reviewedAt || new Date();
+      await c.save();
+    }
+  }
+
+  const claimIds = claims.map((c) => c._id);
+  const handovers = await Handover.find({ claimId: { $in: claimIds } });
+  const handoverMap = new Map(handovers.map((h) => [h.claimId.toString(), h]));
+
+  for (const c of claims) {
+    if (c.verificationStatus === 'APPROVED' && !handoverMap.has(c._id.toString())) {
+      const created = await Handover.create({
+        itemId: c.foundItemId?._id || c.foundItemId,
+        lostItemId: c.lostItemId?._id || c.lostItemId,
+        claimId: c._id,
+        finderId: c.finderId?._id || c.finderId,
+        ownerId: c.claimantId?._id || c.claimantId,
+        handoverLocation: c.contactSharing?.preferredHandoverLocation || '',
+        notes: c.finderNote || c.reviewRemarks || '',
+        status: 'INITIATED',
+      });
+      handoverMap.set(c._id.toString(), created);
+    }
+  }
+
+  return claims.map((c) => ({
+    claim: c,
+    handover: handoverMap.get(c._id.toString()) || null,
+  }));
+};
+
+/**
  * Serializes a Claim safely for the claimant or finder.
  * - Never exposes either item's privateDetails or privateImages.
  * - Never exposes raw Buffer data in JSON responses.
- * - Exposes finderContact ONLY after approval AND explicit finder consent.
+ * - Exposes finder contact/handover details after approval & consent, OR
+ *   when the finder initiated a "I found this" response sharing their contact with the lost owner.
  */
-export const serializeClaim = (claim, viewerUserId) => {
+export const serializeClaim = (claim, viewerUserId, handoverDoc = null) => {
   const viewerIdStr = viewerUserId.toString();
   const isFinder = claim.finderId?._id
     ? claim.finderId._id.toString() === viewerIdStr
@@ -44,10 +91,17 @@ export const serializeClaim = (claim, viewerUserId) => {
     `/api/claims/${claim._id}/evidence/documents`
   );
 
-  const canAccessFinderContact =
+  const isFinderInitiatedShared =
+    claim.initiatedBy === 'FINDER' &&
+    claim.contactSharing?.finderConsented === true &&
+    (isClaimant || isFinder);
+
+  const canAccessApprovedContact =
     claim.verificationStatus === 'APPROVED' &&
     claim.contactSharing?.finderConsented === true &&
     (isClaimant || isFinder);
+
+  const canAccessContact = canAccessApprovedContact || isFinderInitiatedShared;
 
   const safeUserSummary = (userDoc) =>
     userDoc && typeof userDoc === 'object' && userDoc._id
@@ -59,6 +113,27 @@ export const serializeClaim = (claim, viewerUserId) => {
           },
         }
       : userDoc;
+
+  const handover = handoverDoc
+    ? {
+        _id: handoverDoc._id,
+        itemId: handoverDoc.itemId,
+        lostItemId: handoverDoc.lostItemId,
+        claimId: handoverDoc.claimId,
+        finderId: handoverDoc.finderId,
+        ownerId: handoverDoc.ownerId,
+        finderConfirmed: Boolean(handoverDoc.finderConfirmed),
+        ownerWillCollect: Boolean(handoverDoc.ownerWillCollect),
+        ownerWillCollectAt: handoverDoc.ownerWillCollectAt || null,
+        ownerConfirmed: Boolean(handoverDoc.ownerConfirmed),
+        finderConfirmedAt: handoverDoc.finderConfirmedAt || null,
+        ownerConfirmedAt: handoverDoc.ownerConfirmedAt || null,
+        handoverLocation: handoverDoc.handoverLocation || '',
+        notes: handoverDoc.notes || '',
+        status: handoverDoc.status,
+        completedAt: handoverDoc.completedAt || null,
+      }
+    : null;
 
   return {
     _id: claim._id,
@@ -74,6 +149,8 @@ export const serializeClaim = (claim, viewerUserId) => {
         : claim.foundItemId,
     claimantId: safeUserSummary(claim.claimantId),
     finderId: safeUserSummary(claim.finderId),
+    initiatedBy: claim.initiatedBy || 'CLAIMANT',
+    finderNote: claim.finderNote || '',
     submittedEvidence: {
       ownershipDescription: claim.submittedEvidence?.ownershipDescription || '',
       distinctiveInfo: claim.submittedEvidence?.distinctiveInfo || '',
@@ -86,14 +163,15 @@ export const serializeClaim = (claim, viewerUserId) => {
     reviewedAt: claim.reviewedAt,
     contactSharing: {
       finderConsented: Boolean(claim.contactSharing?.finderConsented),
-      preferredHandoverLocation: canAccessFinderContact
+      preferredHandoverLocation: canAccessContact
         ? claim.contactSharing?.preferredHandoverLocation || ''
         : '',
-      sharedPhone: canAccessFinderContact ? claim.contactSharing?.sharedPhone || '' : '',
-      sharedAt: canAccessFinderContact ? claim.contactSharing?.sharedAt || null : null,
+      sharedPhone: canAccessContact ? claim.contactSharing?.sharedPhone || '' : '',
+      sharedAt: canAccessContact ? claim.contactSharing?.sharedAt || null : null,
       safetyTip:
         'Meet in a well-lit public place (such as a campus security desk, library lobby, or reception) and never share residential addresses.',
     },
+    handover,
     createdAt: claim.createdAt,
     updatedAt: claim.updatedAt,
   };
@@ -105,39 +183,17 @@ export const submitClaim = async ({
   foundItemId,
   ownershipDescription,
   distinctiveInfo,
+  lostLocation = '',
   additionalImages = [],
   supportingDocuments = [],
 }) => {
-  const [lostItem, foundItem] = await Promise.all([
-    Item.findById(lostItemId),
-    Item.findById(foundItemId),
-  ]);
-
-  if (!lostItem) {
-    throw new ApiError(404, 'Associated lost item report not found');
-  }
-
+  const foundItem = await Item.findById(foundItemId);
   if (!foundItem) {
     throw new ApiError(404, 'Found item report not found');
   }
 
-  if (lostItem.type !== 'LOST') {
-    throw new ApiError(400, 'lostItemId must reference a LOST item report');
-  }
-
   if (foundItem.type !== 'FOUND') {
     throw new ApiError(400, 'foundItemId must reference a FOUND item report');
-  }
-
-  if (lostItem.userId.toString() !== claimantId.toString()) {
-    throw new ApiError(403, 'You can only submit claims linked to your own lost item report');
-  }
-
-  if (['RECOVERED', 'CLOSED'].includes(lostItem.status)) {
-    throw new ApiError(
-      400,
-      `Cannot submit a claim using a lost item report with status ${lostItem.status}`
-    );
   }
 
   if (foundItem.userId.toString() === claimantId.toString()) {
@@ -164,11 +220,48 @@ export const submitClaim = async ({
     );
   }
 
+  let lostItem = null;
+  if (lostItemId) {
+    lostItem = await Item.findById(lostItemId);
+    if (!lostItem) {
+      throw new ApiError(404, 'Associated lost item report not found');
+    }
+    if (lostItem.type !== 'LOST') {
+      throw new ApiError(400, 'lostItemId must reference a LOST item report');
+    }
+    if (lostItem.userId.toString() !== claimantId.toString()) {
+      throw new ApiError(403, 'You can only submit claims linked to your own lost item report');
+    }
+    if (['RECOVERED', 'CLOSED'].includes(lostItem.status)) {
+      throw new ApiError(
+        400,
+        `Cannot submit a claim using a lost item report with status ${lostItem.status}`
+      );
+    }
+  } else {
+    // Allow Person B to click "This is my item" directly without creating a separate lost report first
+    lostItem = await Item.create({
+      userId: claimantId,
+      type: 'LOST',
+      itemName: foundItem.itemName,
+      category: foundItem.category,
+      description: ownershipDescription,
+      location: (lostLocation || foundItem.location || 'Reported via claim').trim(),
+      date: foundItem.date || new Date(),
+      privateDetails: {
+        identifyingCharacteristics: distinctiveInfo || ownershipDescription,
+        ownershipInfo: ownershipDescription,
+      },
+      status: 'CLAIM_PENDING',
+    });
+  }
+
   const claim = await Claim.create({
-    lostItemId,
+    lostItemId: lostItem._id,
     foundItemId,
     claimantId,
     finderId: foundItem.userId,
+    initiatedBy: 'CLAIMANT',
     submittedEvidence: {
       ownershipDescription,
       distinctiveInfo: distinctiveInfo || '',
@@ -198,6 +291,155 @@ export const submitClaim = async ({
     .populate('finderId', 'name profileImage.url');
 };
 
+/**
+ * Flow 2: Person A reported a LOST item; Person B clicks "I found this" and
+ * shares their found details & contact info with Person A so Person A can verify & approve.
+ */
+export const submitFoundResponseForLostItem = async ({
+  finderId,
+  lostItemId,
+  foundLocation,
+  foundDate,
+  finderNote = '',
+  contactPhone = '',
+  preferredHandoverLocation = '',
+  publicImages = [],
+}) => {
+  const lostItem = await Item.findById(lostItemId);
+
+  if (!lostItem) {
+    throw new ApiError(404, 'Lost item report not found');
+  }
+
+  if (lostItem.type !== 'LOST') {
+    throw new ApiError(400, 'Found responses can only be submitted on LOST item reports');
+  }
+
+  if (lostItem.userId.toString() === finderId.toString()) {
+    throw new ApiError(400, 'You cannot mark your own lost report as found by someone else');
+  }
+
+  if (!['ACTIVE', 'CLAIM_PENDING'].includes(lostItem.status)) {
+    throw new ApiError(
+      400,
+      `This lost item report is no longer open (current status: ${lostItem.status})`
+    );
+  }
+
+  const existingActive = await Claim.findOne({
+    lostItemId,
+    finderId,
+    verificationStatus: { $in: ['PENDING', 'UNDER_REVIEW', 'APPROVED'] },
+  });
+
+  if (existingActive) {
+    throw new ApiError(
+      409,
+      'You have already reported finding this lost item.'
+    );
+  }
+
+  const finderUser = await User.findById(finderId);
+  const phoneToShare = (contactPhone || finderUser?.phone || '').trim();
+  const safeFinderNote = finderNote.trim();
+
+  const foundItem = await Item.create({
+    userId: finderId,
+    type: 'FOUND',
+    itemName: lostItem.itemName,
+    category: lostItem.category,
+    description:
+      safeFinderNote.length >= 5
+        ? safeFinderNote
+        : `Found item reported in response to lost listing: ${lostItem.itemName}`,
+    location: foundLocation,
+    date: foundDate || new Date(),
+    publicImages,
+    status: 'CLAIMED',
+  });
+
+  const ownershipDescription =
+    safeFinderNote.length >= 10
+      ? safeFinderNote
+      : `Found "${lostItem.itemName}" at ${foundLocation}. ${safeFinderNote}`.trim();
+
+  const distinctiveInfo = [
+    `Found location: ${foundLocation}`,
+    phoneToShare ? `Finder contact: ${phoneToShare}` : '',
+    preferredHandoverLocation
+      ? `Suggested handover place: ${preferredHandoverLocation}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const copiedFoundPhotos = publicImages.map((img) => ({
+    data: img.data,
+    contentType: img.contentType,
+    filename: img.filename || '',
+    size: img.size,
+  }));
+
+  const handoverPlace = (preferredHandoverLocation || foundLocation).trim();
+
+  // In Flow 2, the finder has already confirmed they have the item and shared handover details;
+  // no extra approval/rejection step is needed from the lost item owner.
+  const claim = await Claim.create({
+    lostItemId: lostItem._id,
+    foundItemId: foundItem._id,
+    claimantId: lostItem.userId,
+    finderId,
+    initiatedBy: 'FINDER',
+    finderNote: safeFinderNote,
+    submittedEvidence: {
+      ownershipDescription,
+      distinctiveInfo,
+      additionalImages: copiedFoundPhotos,
+      supportingDocuments: [],
+    },
+    contactSharing: {
+      finderConsented: Boolean(phoneToShare || handoverPlace),
+      sharedPhone: phoneToShare,
+      preferredHandoverLocation: handoverPlace,
+      sharedAt: new Date(),
+    },
+    verificationStatus: 'APPROVED',
+    decision: 'APPROVED',
+    reviewedAt: new Date(),
+  });
+
+  if (lostItem.status === 'ACTIVE') {
+    lostItem.status = 'CLAIM_PENDING';
+    await lostItem.save();
+  }
+
+  const handover = await Handover.create({
+    itemId: foundItem._id,
+    lostItemId: lostItem._id,
+    claimId: claim._id,
+    finderId,
+    ownerId: lostItem.userId,
+    handoverLocation: handoverPlace,
+    notes: safeFinderNote,
+    status: 'INITIATED',
+  });
+
+  await notifyFoundResponseReceived({
+    ownerId: lostItem.userId,
+    itemId: lostItem._id,
+    claimId: claim._id,
+    itemName: lostItem.itemName,
+  });
+
+  const populated = await Claim.findById(claim._id)
+    .populate('lostItemId')
+    .populate('foundItemId')
+    .populate('claimantId', 'name profileImage.url')
+    .populate('finderId', 'name profileImage.url');
+
+  return { claim: populated, handover };
+};
+
 export const reviewClaimDecision = async ({
   claimId,
   reviewerId,
@@ -214,9 +456,18 @@ export const reviewClaimDecision = async ({
     throw new ApiError(404, 'Claim not found');
   }
 
-  // Only the finder of the found item can evaluate and decide the claim
-  if (claim.finderId.toString() !== reviewerId.toString()) {
-    throw new ApiError(403, 'Only the finder of this item can review and decide this claim');
+  // Flow 1 (CLAIMANT initiated on FOUND item): finderId reviews.
+  // Flow 2 (FINDER initiated on LOST item): lost item owner (claimantId) verifies & approves.
+  const expectedReviewerId =
+    claim.initiatedBy === 'FINDER' ? claim.claimantId : claim.finderId;
+
+  if (expectedReviewerId.toString() !== reviewerId.toString()) {
+    throw new ApiError(
+      403,
+      claim.initiatedBy === 'FINDER'
+        ? 'Only the lost item owner can verify and approve this found response'
+        : 'Only the finder of this item can review and decide this claim'
+    );
   }
 
   if (['APPROVED', 'REJECTED', 'CANCELLED'].includes(claim.verificationStatus)) {
@@ -234,6 +485,8 @@ export const reviewClaimDecision = async ({
   if (!foundItem) {
     throw new ApiError(404, 'Associated found item no longer exists');
   }
+
+  let handoverDoc = null;
 
   if (verificationStatus === 'UNDER_REVIEW') {
     claim.verificationStatus = 'UNDER_REVIEW';
@@ -258,9 +511,13 @@ export const reviewClaimDecision = async ({
     claim.reviewRemarks = reviewRemarks;
     claim.reviewedAt = new Date();
 
+    const reviewer = await User.findById(reviewerId);
+    const handoverPlace =
+      (preferredHandoverLocation || claim.contactSharing?.preferredHandoverLocation || '').trim();
+    const explicitPhone = (contactPhone || '').trim();
+
     if (shareContact) {
-      const finder = await User.findById(reviewerId);
-      const phoneToShare = (contactPhone || finder?.phone || '').trim();
+      const phoneToShare = explicitPhone || reviewer?.phone?.trim() || claim.contactSharing?.sharedPhone || '';
       if (!phoneToShare) {
         throw new ApiError(
           400,
@@ -271,7 +528,14 @@ export const reviewClaimDecision = async ({
       claim.contactSharing = {
         finderConsented: true,
         sharedPhone: phoneToShare,
-        preferredHandoverLocation: preferredHandoverLocation || '',
+        preferredHandoverLocation: handoverPlace,
+        sharedAt: new Date(),
+      };
+    } else if (handoverPlace || explicitPhone) {
+      claim.contactSharing = {
+        finderConsented: Boolean(explicitPhone || claim.contactSharing?.finderConsented),
+        sharedPhone: explicitPhone || claim.contactSharing?.sharedPhone || '',
+        preferredHandoverLocation: handoverPlace,
         sharedAt: new Date(),
       };
     }
@@ -286,17 +550,35 @@ export const reviewClaimDecision = async ({
       await lostItem.save();
     }
 
+    // Automatically create the Handover record upon approval (no extra initiate step needed)
+    handoverDoc = await Handover.findOne({ claimId: claim._id });
+    if (!handoverDoc) {
+      handoverDoc = await Handover.create({
+        itemId: foundItem._id,
+        lostItemId: claim.lostItemId,
+        claimId: claim._id,
+        finderId: claim.finderId,
+        ownerId: claim.claimantId,
+        handoverLocation: claim.contactSharing?.preferredHandoverLocation || handoverPlace || '',
+        notes: reviewRemarks || '',
+        status: 'INITIATED',
+      });
+    }
+
+    const notifyRecipientId =
+      claim.initiatedBy === 'FINDER' ? claim.finderId : claim.claimantId;
+
     await notifyClaimDecision({
-      claimantId: claim.claimantId,
+      claimantId: notifyRecipientId,
       itemId: foundItem._id,
       claimId: claim._id,
       itemName: foundItem.itemName,
       approved: true,
     });
 
-    if (claim.contactSharing.finderConsented) {
+    if (claim.contactSharing?.finderConsented) {
       await notifyContactShared({
-        claimantId: claim.claimantId,
+        claimantId: notifyRecipientId,
         itemId: foundItem._id,
         claimId: claim._id,
         itemName: foundItem.itemName,
@@ -319,8 +601,22 @@ export const reviewClaimDecision = async ({
       await foundItem.save();
     }
 
+    if (claim.initiatedBy === 'FINDER' && lostItem && lostItem.status === 'CLAIM_PENDING') {
+      const remainingLostClaims = await Claim.countDocuments({
+        lostItemId: claim.lostItemId,
+        verificationStatus: { $in: ['PENDING', 'UNDER_REVIEW', 'APPROVED'] },
+      });
+      if (remainingLostClaims === 0) {
+        lostItem.status = 'ACTIVE';
+        await lostItem.save();
+      }
+    }
+
+    const notifyRecipientId =
+      claim.initiatedBy === 'FINDER' ? claim.finderId : claim.claimantId;
+
     await notifyClaimDecision({
-      claimantId: claim.claimantId,
+      claimantId: notifyRecipientId,
       itemId: foundItem._id,
       claimId: claim._id,
       itemName: foundItem.itemName,
@@ -328,11 +624,17 @@ export const reviewClaimDecision = async ({
     });
   }
 
-  return Claim.findById(claim._id)
+  const populated = await Claim.findById(claim._id)
     .populate('lostItemId')
     .populate('foundItemId')
     .populate('claimantId', 'name profileImage.url')
     .populate('finderId', 'name profileImage.url');
+
+  if (!handoverDoc) {
+    handoverDoc = await Handover.findOne({ claimId: claim._id });
+  }
+
+  return { claim: populated, handover: handoverDoc };
 };
 
 export const updateContactSharingConsent = async ({
@@ -349,8 +651,14 @@ export const updateContactSharingConsent = async ({
     throw new ApiError(404, 'Claim not found');
   }
 
-  if (claim.finderId.toString() !== finderId.toString()) {
-    throw new ApiError(403, 'Only the finder can manage contact sharing for this claim');
+  const expectedSharerId =
+    claim.initiatedBy === 'FINDER' ? claim.claimantId : claim.finderId;
+
+  if (
+    expectedSharerId.toString() !== finderId.toString() &&
+    claim.finderId.toString() !== finderId.toString()
+  ) {
+    throw new ApiError(403, 'Only the reviewer or finder can manage contact sharing for this claim');
   }
 
   if (claim.verificationStatus !== 'APPROVED') {
@@ -361,8 +669,8 @@ export const updateContactSharingConsent = async ({
   }
 
   if (finderConsented) {
-    const finder = await User.findById(finderId);
-    const phoneToShare = (contactPhone || finder?.phone || '').trim();
+    const sharer = await User.findById(finderId);
+    const phoneToShare = (contactPhone || sharer?.phone || '').trim();
     if (!phoneToShare) {
       throw new ApiError(
         400,
@@ -388,20 +696,31 @@ export const updateContactSharingConsent = async ({
 
   await claim.save();
 
+  if (finderConsented && preferredHandoverLocation) {
+    await Handover.findOneAndUpdate(
+      { claimId: claim._id },
+      { $set: { handoverLocation: preferredHandoverLocation } }
+    );
+  }
+
   if (finderConsented) {
+    const recipient = claim.initiatedBy === 'FINDER' ? claim.finderId : claim.claimantId;
     await notifyContactShared({
-      claimantId: claim.claimantId,
+      claimantId: recipient,
       itemId: claim.foundItemId?._id || claim.foundItemId,
       claimId: claim._id,
       itemName: claim.foundItemId?.itemName || 'Found Item',
     });
   }
 
-  return Claim.findById(claim._id)
+  const populated = await Claim.findById(claim._id)
     .populate('lostItemId')
     .populate('foundItemId')
     .populate('claimantId', 'name profileImage.url')
     .populate('finderId', 'name profileImage.url');
+
+  const handover = await Handover.findOne({ claimId: claim._id });
+  return { claim: populated, handover };
 };
 
 export const cancelClaimByClaimant = async ({ claimId, claimantId }) => {
@@ -412,8 +731,11 @@ export const cancelClaimByClaimant = async ({ claimId, claimantId }) => {
     throw new ApiError(404, 'Claim not found');
   }
 
-  if (claim.claimantId.toString() !== claimantId.toString()) {
-    throw new ApiError(403, 'Only the claimant can cancel this claim');
+  const initiatorId =
+    claim.initiatedBy === 'FINDER' ? claim.finderId : claim.claimantId;
+
+  if (initiatorId.toString() !== claimantId.toString()) {
+    throw new ApiError(403, 'Only the user who submitted this response can cancel it');
   }
 
   if (!['PENDING', 'UNDER_REVIEW'].includes(claim.verificationStatus)) {
@@ -438,9 +760,24 @@ export const cancelClaimByClaimant = async ({ claimId, claimantId }) => {
     );
   }
 
-  return Claim.findById(claim._id)
+  if (claim.initiatedBy === 'FINDER') {
+    const remainingLost = await Claim.countDocuments({
+      lostItemId: claim.lostItemId,
+      verificationStatus: { $in: ['PENDING', 'UNDER_REVIEW', 'APPROVED'] },
+    });
+    if (remainingLost === 0) {
+      await Item.findOneAndUpdate(
+        { _id: claim.lostItemId, status: 'CLAIM_PENDING' },
+        { $set: { status: 'ACTIVE' } }
+      );
+    }
+  }
+
+  const populated = await Claim.findById(claim._id)
     .populate('lostItemId')
     .populate('foundItemId')
     .populate('claimantId', 'name profileImage.url')
     .populate('finderId', 'name profileImage.url');
+
+  return { claim: populated, handover: null };
 };

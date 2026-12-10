@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "axios": "^1.8.4",
-    "findit": "file:..",
     "lucide-react": "^0.487.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

@@ -5,6 +5,7 @@ import {
   getHandoverById,
   getMyHandovers,
   initiateHandover,
+  markOwnerWillCollect,
 } from '../controllers/handoverController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { validateRequest } from '../middleware/validationMiddleware.js';
@@ -50,6 +51,13 @@ router.patch(
   [param('id').isMongoId().withMessage('Invalid handover identifier')],
   validateRequest,
   confirmHandover
+);
+
+router.patch(
+  '/:id/will-collect',
+  [param('id').isMongoId().withMessage('Invalid handover identifier')],
+  validateRequest,
+  markOwnerWillCollect
 );
 
 export default router;

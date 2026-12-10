@@ -2,8 +2,7 @@ import { body, param } from 'express-validator';
 
 export const createClaimValidator = [
   body('lostItemId')
-    .notEmpty()
-    .withMessage('lostItemId is required')
+    .optional({ checkFalsy: true })
     .isMongoId()
     .withMessage('Invalid lostItemId'),
   body('foundItemId')
@@ -21,6 +20,11 @@ export const createClaimValidator = [
     .trim()
     .isLength({ max: 1500 })
     .withMessage('Distinctive information cannot exceed 1500 characters'),
+  body('lostLocation')
+    .optional()
+    .trim()
+    .isLength({ max: 200 })
+    .withMessage('Lost location cannot exceed 200 characters'),
 ];
 
 export const claimIdParamValidator = [
@@ -62,6 +66,39 @@ export const shareContactValidator = [
     .withMessage('finderConsented is required')
     .isBoolean()
     .withMessage('finderConsented must be a boolean'),
+  body('contactPhone')
+    .optional()
+    .trim()
+    .isLength({ max: 20 })
+    .withMessage('Contact phone cannot exceed 20 characters'),
+  body('preferredHandoverLocation')
+    .optional()
+    .trim()
+    .isLength({ max: 200 })
+    .withMessage('Preferred handover location cannot exceed 200 characters'),
+];
+
+export const foundResponseValidator = [
+  body('lostItemId')
+    .notEmpty()
+    .withMessage('lostItemId is required')
+    .isMongoId()
+    .withMessage('Invalid lostItemId'),
+  body('foundLocation')
+    .trim()
+    .notEmpty()
+    .withMessage('Found location is required')
+    .isLength({ min: 2, max: 200 })
+    .withMessage('Found location must be between 2 and 200 characters'),
+  body('foundDate')
+    .optional({ checkFalsy: true })
+    .isISO8601()
+    .withMessage('foundDate must be a valid ISO-8601 date'),
+  body('finderNote')
+    .optional()
+    .trim()
+    .isLength({ max: 1000 })
+    .withMessage('Finder note cannot exceed 1000 characters'),
   body('contactPhone')
     .optional()
     .trim()

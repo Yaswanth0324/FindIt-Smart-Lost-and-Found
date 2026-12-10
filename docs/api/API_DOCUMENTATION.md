@@ -268,12 +268,30 @@ Matching compares opposite-type active reports (`LOST` vs `FOUND`) using weighte
 {
   "lostItemId": "67580b...",
   "foundItemId": "67580d...",
+  "lostLocation": "Central Library 2nd Floor",
   "ownershipDescription": "Contains my campus ID ending in 4821 and a receipt from Oct 2025.",
   "distinctiveInfo": "Small scratch on the lower-right corner"
 }
 ```
+  *(If `lostItemId` is omitted, a `LOST` report is automatically created and linked for the claimant.)*
 - **Response (`201`)**: Returns created claim (`verificationStatus: "PENDING"`).
 - **Errors**: `400` claiming own found report or inactive item, `403` lostItemId not owned by claimant, `409` duplicate active claim.
+
+### `POST /api/claims/found-response`
+- **Auth**: Required (any authenticated user except the lost item owner)
+- **Request Body (`application/json` or `multipart/form-data`)**:
+```json
+{
+  "lostItemId": "67580b...",
+  "foundLocation": "Main Library entrance, Bangalore",
+  "foundDate": "2026-12-10T12:00:00.000Z",
+  "finderNote": "Keeping it safe at the reception desk.",
+  "contactPhone": "+919876543210",
+  "preferredHandoverLocation": "Main Library Security Desk"
+}
+```
+- **Response (`201`)**: Creates a linked `FOUND` report, `APPROVED` `Claim` (`initiatedBy: "FINDER"`), and `Handover` (`status: "INITIATED"`), immediately sharing the finder's handover location and contact details with the lost item owner so they can mark `will-collect` and confirm receipt. No separate approval step is needed from the lost item owner.
+- **Errors**: `400` if `lostItemId` is not a `LOST` item or belongs to caller, `404` not found, `409` if caller already submitted an active found response.
 
 ### `GET /api/claims/my`
 - **Auth**: Required
@@ -296,7 +314,7 @@ Matching compares opposite-type active reports (`LOST` vs `FOUND`) using weighte
 - **Errors**: `401` if unauthenticated, `403` if requester is neither the claimant nor the finder, `404` if not found.
 
 ### `PATCH /api/claims/:id/review`
-- **Auth**: Required (finder only)
+- **Auth**: Required (finder on Flow 1 claims; lost item owner on Flow 2 `found-response` claims)
 - **Request Body**:
 ```json
 {
@@ -306,8 +324,8 @@ Matching compares opposite-type active reports (`LOST` vs `FOUND`) using weighte
   "preferredHandoverLocation": "University Security Desk"
 }
 ```
-- **Response (`200`)**: Updated claim (`UNDER_REVIEW`, `APPROVED`, or `REJECTED`).
-- **Errors**: `403` if caller is not the finder, `409` if another claim is already approved for this found item.
+- **Response (`200`)**: Updated claim (`UNDER_REVIEW`, `APPROVED`, or `REJECTED`). Approving automatically creates the `Handover` record (`claim.handover`) ready for finder ("Handover successful") and owner ("Item received successfully") confirmation.
+- **Errors**: `403` if caller is not the authorized reviewer, `409` if another claim is already approved for this found item.
 
 ### `PATCH /api/claims/:id/share-contact`
 - **Auth**: Required (finder only, claim must be `APPROVED`)
@@ -366,6 +384,10 @@ Matching compares opposite-type active reports (`LOST` vs `FOUND`) using weighte
 ### `GET /api/handovers/:id`
 - **Auth**: Required (`finderId` or `ownerId` only)
 - **Response (`200`)**: Handover details.
+
+### `PATCH /api/handovers/:id/will-collect`
+- **Auth**: Required (`ownerId` only)
+- **Response (`200`)**: Marks `ownerWillCollect: true` and notifies the finder that the owner will come and collect the item.
 
 ### `PATCH /api/handovers/:id/confirm`
 - **Auth**: Required (`finderId` or `ownerId` only)
