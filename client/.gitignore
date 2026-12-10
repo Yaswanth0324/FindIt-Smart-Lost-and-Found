@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Build outputs
+dist/
+dist-ssr/
+build/
+
+# Coverage and logs
+coverage/
+logs/
+*.log
+npm-debug.log*
+
+# Temporary and cache files
+tmp/
+temp/
+*.tmp
+*.temp
+.vite/
+.cache/

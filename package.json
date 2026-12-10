@@ -1,0 +1,14 @@
+{
+  "name": "findit",
+  "version": "1.0.0",
+  "description": "FindIt – Smart Peer-to-Peer Lost and Found Platform",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -n \"SERVER,CLIENT\" -c \"cyan,magenta\" \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "client": "npm run dev --prefix client",
+    "server": "npm run dev --prefix server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
