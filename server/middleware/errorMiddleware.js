@@ -55,6 +55,15 @@ export const errorHandler = (err, req, res, _next) => {
     }
   }
 
+  if (statusCode >= 500) {
+    console.error(
+      `[Server Error] ${req.method} ${req.originalUrl} -> ${err.name || 'Error'}: ${err.message}`
+    );
+    if (err.stack) {
+      console.error(err.stack);
+    }
+  }
+
   const responsePayload = {
     success: false,
     message,

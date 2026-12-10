@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Item from '../models/Item.js';
 import ApiError from '../utils/ApiError.js';
 import { findMatchesForItem } from '../services/matchingService.js';
@@ -212,6 +213,11 @@ const buildItemFilterQuery = (queryParams) => {
 
 const queryItemsWithPagination = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      console.error('GET /api/items attempted while MongoDB connection is not ready');
+      return next(new ApiError(503, 'Database connection is currently unavailable'));
+    }
+
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 12));
     const skip = (page - 1) * limit;
@@ -233,17 +239,20 @@ const queryItemsWithPagination = async (req, res, next) => {
       Item.countDocuments(filter),
     ]);
 
+    const safeItems = Array.isArray(items) ? items.map(serializePublicItem) : [];
+
     return res.status(200).json({
       success: true,
-      items: items.map(serializePublicItem),
+      items: safeItems,
       pagination: {
-        total,
+        total: total || 0,
         page,
         limit,
-        totalPages: Math.ceil(total / limit) || 1,
+        totalPages: Math.ceil((total || 0) / limit) || 1,
       },
     });
   } catch (error) {
+    console.error(`Error querying items (${req.originalUrl}): ${error.message}`);
     return next(error);
   }
 };

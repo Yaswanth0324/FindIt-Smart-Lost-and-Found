@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
+import ApiError from './utils/ApiError.js';
 
 import authRoutes from './routes/authRoutes.js';
 import itemRoutes from './routes/itemRoutes.js';
@@ -24,23 +25,39 @@ app.use(
   })
 );
 
-// CORS configuration
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+// CORS configuration — normalize configured origins (strip accidental trailing slashes)
+// and always allow the deployed Vercel frontend + local Vite dev server without wildcards.
+const normalizeOrigin = (value = '') => value.trim().replace(/\/+$/, '');
+
+const envOrigins = (process.env.CLIENT_URL || '')
   .split(',')
-  .map((origin) => origin.trim())
+  .map(normalizeOrigin)
   .filter(Boolean);
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error('Not allowed by CORS'));
-    },
-    credentials: true,
-  })
+const allowedOrigins = Array.from(
+  new Set([
+    'http://localhost:5173',
+    'https://find-it-smart-lost-and-found.vercel.app',
+    ...envOrigins,
+  ])
 );
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    const normalized = origin ? normalizeOrigin(origin) : '';
+    if (!normalized || allowedOrigins.includes(normalized)) {
+      return callback(null, true);
+    }
+    return callback(new ApiError(403, `Origin '${origin}' is not allowed by CORS`));
+  },
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  credentials: true,
+  optionsSuccessStatus: 204,
+};
+
+// Register CORS before rate limiters and routes so OPTIONS preflight never hits downstream blockers
+app.use(cors(corsOptions));
 
 // Rate limiting (strict in production, generous in local development/testing)
 const isProduction = process.env.NODE_ENV === 'production';

@@ -105,4 +105,34 @@ describe('Auth & Foundation API', () => {
       .set('Authorization', `Bearer ${token}`);
     expect(logoutRes.status).toBe(200);
   });
+
+  it('handles OPTIONS preflight and CORS headers cleanly for the Vercel production origin', async () => {
+    const vercelOrigin = 'https://find-it-smart-lost-and-found.vercel.app';
+
+    const preflightRes = await request(app)
+      .options('/api/auth/login')
+      .set('Origin', vercelOrigin)
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'Content-Type, Authorization');
+
+    expect(preflightRes.status).toBe(204);
+    expect(preflightRes.headers['access-control-allow-origin']).toBe(vercelOrigin);
+    expect(preflightRes.headers['access-control-allow-credentials']).toBe('true');
+    expect(preflightRes.headers['access-control-allow-methods']).toContain('POST');
+    expect(preflightRes.headers['access-control-allow-headers']).toContain('Authorization');
+
+    // Empty GET /api/items with Vercel origin succeeds and returns []
+    const itemsRes = await request(app)
+      .get('/api/items')
+      .set('Origin', vercelOrigin);
+    expect(itemsRes.status).toBe(200);
+    expect(itemsRes.headers['access-control-allow-origin']).toBe(vercelOrigin);
+    expect(itemsRes.body.items).toEqual([]);
+
+    // Disallowed origin fails with 403 rather than 500
+    const blockedRes = await request(app)
+      .options('/api/auth/login')
+      .set('Origin', 'https://malicious-example.invalid');
+    expect(blockedRes.status).toBe(403);
+  });
 });
