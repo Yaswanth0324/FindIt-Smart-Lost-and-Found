@@ -26,7 +26,7 @@ FindIt is a Smart Peer-to-Peer Lost and Found Platform designed to help people r
 - JWT (`jsonwebtoken`) & `bcryptjs`
 - `dotenv`, `cors`, `helmet`, `cookie-parser`, `express-rate-limit`
 - `express-validator`
-- `multer` & Cloudinary SDK
+- `multer` (memory storage with MongoDB Atlas `Buffer` persistence for item photos and claim evidence)
 
 ### Planned Future Integrations
 - Socket.IO for real-time notifications
