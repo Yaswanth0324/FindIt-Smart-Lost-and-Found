@@ -1,7 +1,7 @@
 # FindIt – Smart Peer-to-Peer Lost and Found Platform
 
 ![Stack](https://img.shields.io/badge/Stack-MERN-0d9488)
-![Backend Tests](https://img.shields.io/badge/Server%20Tests-14%20Passing%20(Vitest)-16a34a)
+![Backend Tests](https://img.shields.io/badge/Server%20Tests-15%20Passing%20(Vitest)-16a34a)
 ![License](https://img.shields.io/badge/License-Not%20Specified-slate)
 
 **FindIt** is a full-stack MERN (MongoDB, Express.js, React, Node.js) peer-to-peer lost and found platform designed for campuses, offices, libraries, shopping malls, and public spaces. Unlike traditional notice-board systems that rely on manual administrators or expose sensitive item details publicly, FindIt connects losers and finders directly through privacy-preserving reports, weighted smart matching, private ownership evidence verification, consent-based contact sharing, and two-party handover confirmation.
@@ -353,43 +353,32 @@ Full request schemas, response payloads, error formats, and status codes are doc
 
 ## 15. Screenshots and Demonstration
 
-> **Live Demo Link:** `[Add Live Deployment URL here once hosted — currently tested locally only]`
+### Live Deployment URLs
+- **Frontend (Vercel):** [https://find-it-smart-lost-and-found.vercel.app](https://find-it-smart-lost-and-found.vercel.app)
+- **Backend API (Render):** [https://findit-backend-oqgv.onrender.com](https://findit-backend-oqgv.onrender.com) (`GET /api/health`: [https://findit-backend-oqgv.onrender.com/api/health](https://findit-backend-oqgv.onrender.com/api/health))
 
-Add actual UI screenshots under `screenshots/` using the filenames below:
+### Application Screenshots
 
-### Home Page
-![FindIt Home Page](screenshots/home-page.png)
+#### Home Page
+![FindIt Home Page](screenshots/Homepage.png)
 
-### Login & Registration
-![FindIt Login Page](screenshots/login-page.png)
-![FindIt Register Page](screenshots/register-page.png)
+#### Login & Registration
+![FindIt Login Page](screenshots/login.png)
+![FindIt Register Page](screenshots/register.png)
 
-### Lost & Found Listings
-![FindIt Browse Lost and Found Listings](screenshots/listings-page.png)
+#### Reported Items & Browse Listings
+![FindIt Reported Items Listings](screenshots/Reported-items.png)
 
-### Item Details
-![FindIt Item Details Page](screenshots/item-details.png)
+#### Report Found Item Form
+![FindIt Report Found Item Form](screenshots/report-found-item.png)
 
-### Report Lost & Found Forms
-![FindIt Report Item Form](screenshots/report-item.png)
-
-### User Dashboard
-![FindIt User Dashboard](screenshots/dashboard.png)
-
-### Ownership Claim Workflow
-![FindIt Submit Claim Page](screenshots/claim-submission.png)
-
-### Claim Review
-![FindIt Received Claims Review](screenshots/claim-review.png)
-
-### Smart Matching
-![FindIt Potential Matches](screenshots/smart-matching.png)
-
-### Notifications
+#### Notifications
 ![FindIt Notifications Inbox](screenshots/notifications.png)
 
-### Handover Management
-![FindIt Handover Confirmation](screenshots/handovers.png)
+### Code0 Development Captures
+![Code0 Session 1](screenshots/code0-1.png)
+![Code0 Session 2](screenshots/code0-2.png)
+![Code0 Session 3](screenshots/code0-3.png)
 
 ---
 
@@ -398,8 +387,8 @@ Add actual UI screenshots under `screenshots/` using the filenames below:
 ### Backend Automated Integration Tests (`Vitest + Supertest`)
 - **Command:** `npm test --prefix server` (`vitest run`)
 - **Database Isolation:** Spawns an isolated temporary local `mongod` instance (`findit_test` in `os.tmpdir()`) via [server/tests/setup.js](server/tests/setup.js) and clears collections after each test—never touching Atlas production data.
-- **Latest Verified Result:** **4 test files passed (4/4), 14 tests passed (14/14):**
-  - `server/tests/auth.test.js` (4 tests): Registration & password hashing, duplicate `409` rejection, login valid/invalid credentials, invalid/missing JWT `401`, `/me`, `/profile`, `/logout`.
+- **Latest Verified Result:** **4 test files passed (4/4), 15 tests passed (15/15):**
+  - `server/tests/auth.test.js` (5 tests): Registration & password hashing, duplicate `409` rejection, login valid/invalid credentials, invalid/missing JWT `401`, `/me`, `/profile`, `/logout`, and CORS preflight/empty browse checks for the Vercel origin.
   - `server/tests/items.test.js` (5 tests): Lost/found creation with MongoDB `Buffer` images, private photo/detail isolation, search/category/location/pagination, unauthorized `PUT`/`DELETE` `403`, invalid MIME/magic-byte/`>2MB` upload rejections, `FOUND` photo hiding from non-owners, and exclusion of closed items from default browse.
   - `server/tests/matching.test.js` (2 tests): Weighted similarity calculation, opposite-type matching, exclusion of closed/recovered/own items, duplicate `Match` prevention, and match notifications.
   - `server/tests/claims_handover.test.js` (3 tests): Complete Flow 1 (claim without pre-existing lost report, evidence access checks, duplicate claim `409`, unauthorized approval `403`, approval auto-creating handover, consent-gated phone access, two-party confirmation -> `RECOVERED`), pending claim cancellation reverting item to `ACTIVE`, and complete Flow 2 (*"I found this"* -> *"I will come and collect"* -> two-party confirmation -> `RECOVERED`).
@@ -462,7 +451,7 @@ The activities below are documented directly from the tracked Code0 Phase 3 task
 - **Item edit gaps:** `PUT /api/items/:id` cannot remove previously uploaded photos or reset optional `privateDetails` text to empty, and does not enforce a cumulative photo count cap across repeated edits.
 - **Flow 2 photo attachment in UI:** `POST /api/claims/found-response` supports `publicImages` on the backend, but the Flow 2 modal in [ItemDetailsPage.jsx](client/src/pages/items/ItemDetailsPage.jsx) does not expose an image upload field yet.
 - **Testing & tooling gaps:** No automated React/Vitest UI test suite or ESLint configuration in `client/` or `server/`; `npm audit --prefix server` reports 7 advisories; legacy unused `InitiateHandoverModal` remains in [HandoversPage.jsx](client/src/pages/dashboard/HandoversPage.jsx); Vite emits a >500 kB main bundle warning without `React.lazy` code-splitting.
-- **Local-only deployment:** No public production URL is hosted yet, and `screenshots/` currently contains only a README guide pending manual screenshot uploads.
+- **Additional screenshot coverage:** `screenshots/` includes core UI and Code0 captures (`Homepage.png`, `login.png`, `register.png`, `Reported-items.png`, `report-found-item.png`, `notifications.png`, `code0-1.png`–`code0-3.png`), while dedicated captures for item details, claim review, smart matching, and handovers can still be added later.
 
 ---
 
